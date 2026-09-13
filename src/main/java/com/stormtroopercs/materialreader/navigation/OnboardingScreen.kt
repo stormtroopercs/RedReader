@@ -16,6 +16,9 @@
  ******************************************************************************/
 package com.stormtroopercs.materialreader.navigation
 
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -57,10 +61,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.stormtroopercs.materialreader.account.RedditAccountManager
 import com.stormtroopercs.materialreader.common.PrefsUtility
+import com.stormtroopercs.materialreader.common.RunnableOnce
+import com.stormtroopercs.materialreader.compose.ui.OAuthLoginScreen
+import com.stormtroopercs.materialreader.compose.ui.RedditTermsScreen
+import com.stormtroopercs.materialreader.reddit.api.RedditOAuth
 
 /**
  * The multi-step first-run onboarding (FINAL-DESIGN 8.4 / DESIGN §11).
@@ -87,9 +97,30 @@ fun OnboardingScreen(
 	var hideRead by remember {
 		mutableStateOf(PrefsUtility.pref_behaviour_hide_read_posts())
 	}
+	// The sign-in sub-flow (fresh install): the "Sign in to Reddit" step's
+	// "Sign in to Reddit" button opens a full-screen sub-screen that walks
+	// the user through Reddit's user agreement, then the in-app OAuth login.
+	// On a successful login it returns to the "Browse your communities"
+	// step. rememberSaveable keeps it alive across configuration changes
+	// (rotation) mid-login.
+	var signInSubFlow by rememberSaveable { mutableStateOf(false) }
+
 	// The shared fast-out-extra-slow-in step-transition timing (8.5).
 	val stepSpec: FiniteAnimationSpec<Float> =
 		tween(durationMillis = 320, easing = CubicBezierEasing(0.1f, 0f, 0.2f, 1f))
+
+	// Sign-in sub-flow: full-screen user agreement -> OAuth login, ahead of
+	// the step content.
+	if (signInSubFlow) {
+		SignInSubFlow(
+			onBackToSignInStep = { signInSubFlow = false },
+			onLoggedIn = {
+				signInSubFlow = false
+				step = OnboardingStep.Browse.ordinal
+			},
+		)
+		return
+	}
 
 	Column(
 		modifier = Modifier
@@ -166,6 +197,15 @@ fun OnboardingScreen(
 						color = MaterialTheme.colorScheme.onSurfaceVariant,
 						modifier = Modifier.padding(horizontal = 16.dp),
 					)
+
+					// The sign-in CTA, only on the sign-in step: opens the
+					// full-screen agreement -> login sub-flow.
+					if (index == OnboardingStep.Signin.ordinal) {
+						Spacer(Modifier.height(32.dp))
+						Button(onClick = { signInSubFlow = true }) {
+							Text("Sign in to Reddit")
+						}
+					}
 
 					// The live setting row, only on the final step (8.4).
 					if (index == last) {
@@ -256,6 +296,98 @@ private fun LiveSettingRow(
 				)
 			}
 			Switch(checked = checked, onCheckedChange = onCheckedChange)
+		}
+	}
+}
+
+/**
+ * The sign-in sub-flow of the onboarding (fresh install): a full-screen
+ * sequence that starts on Reddit's user agreement, then the in-app OAuth
+ * login WebView once it is accepted.
+ *
+ * Accepting the agreement is a prerequisite for the OAuth token exchange
+ * (RedditOAuth.checkAccess rejects the exchange until the agreement is
+ * accepted), so the agreement page always comes first. Once the login
+ * succeeds, [onLoggedIn] is called and the caller returns the user to the
+ * "Browse your communities" step. Backing out at any point returns to the
+ * "Sign in to Reddit" step (the user can still sign in later from the menu,
+ * and can retry this sub-flow from the button there).
+ */
+@Composable
+private fun SignInSubFlow(
+	onBackToSignInStep: () -> Unit,
+	onLoggedIn: () -> Unit,
+) {
+	val context = LocalContext.current
+	var agreementAccepted by rememberSaveable { mutableStateOf(false) }
+	// Snapshot the known accounts before the login WebView is created: on a
+	// successful login exactly one non-anonymous account appears, which is
+	// the reliable success signal (completeLogin's own dialogs also dismiss
+	// on cancel, so the account diff is what actually proves the login).
+	val knownAccounts = remember {
+		RedditAccountManager.getInstance(context).accounts
+	}
+
+	when {
+		// Phase 1: Reddit's user agreement.
+		!agreementAccepted -> {
+			RedditTermsScreen(
+				onDone = {
+					when {
+						// "Accept & Continue" (the screen persisted the
+						// acceptance) -> on to the login page.
+						PrefsUtility.isRedditUserAgreementAccepted -> {
+							agreementAccepted = true
+						}
+						// "Decline" (the screen persisted the decline) or the
+						// top-bar back: return to the sign-in step.
+						else -> onBackToSignInStep()
+					}
+				},
+			)
+		}
+		// Phase 2: the in-app OAuth login WebView.
+		else -> {
+			BackHandler { agreementAccepted = false }
+			OAuthLoginScreen(
+				onOAuthComplete = { callbackUrl ->
+					// Exchange the code for tokens and store the account,
+					// mirroring the AppNavigation OAuthLogin route.
+					val activity = context as? AppCompatActivity
+					if (activity == null) {
+						onBackToSignInStep()
+						return@OAuthLoginScreen
+					}
+					RedditOAuth.completeLogin(
+						activity,
+						Uri.parse(callbackUrl),
+						RunnableOnce(
+							Runnable {
+								// completeLogin always reports back here (success
+								// dialog dismissed, failure dialog dismissed, or
+								// the progress dialog cancelled): the only
+								// thing that proves a real login is a new
+								// non-anonymous account in the account list.
+								val accounts = RedditAccountManager
+									.getInstance(activity)
+									.accounts
+								if (accounts.any { it.isNotAnonymous && it !in knownAccounts }) {
+									onLoggedIn()
+								} else {
+									// Failed or cancelled: back to the sign-in
+									// step so the user can retry.
+									onBackToSignInStep()
+								}
+							},
+						),
+					)
+				},
+				onOAuthError = { _ ->
+					// The web login itself failed (e.g. Tor proxy setup):
+					// back to the sign-in step to retry later.
+					onBackToSignInStep()
+				},
+			)
 		}
 	}
 }
