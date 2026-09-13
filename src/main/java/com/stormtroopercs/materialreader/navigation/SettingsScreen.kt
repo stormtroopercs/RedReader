@@ -1946,7 +1946,7 @@ private fun getSettingsCategories(
 				key = "comment_min",
 				label = "Minimum comment score",
 				description = "Hide comments with a score below this (blank = no limit)",
-				placeholder = "-4",
+				placeholder = "blank = no limit",
 				get = { PrefsUtility.pref_behaviour_comment_min()?.toString() },
 				set = PrefsUtility::pref_behaviour_comment_min_set,
 			),

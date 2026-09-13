@@ -1524,11 +1524,11 @@ object PrefsUtility {
 	}
 
 	fun pref_behaviour_comment_min(): Int? {
-		val defaultValue = -4
+		val defaultValue = ""
 
 		val value = getString(
 			string.pref_behaviour_comment_min_key,
-			defaultValue.toString(),
+			defaultValue,
 		)
 
 		if (value == null || value.trim { it <= ' ' }.isEmpty()) {
@@ -1538,7 +1538,7 @@ object PrefsUtility {
 		try {
 			return value.toInt()
 		} catch (e: Throwable) {
-			return defaultValue
+			return null
 		}
 	}
 
