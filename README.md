@@ -1,7 +1,8 @@
-RedReader
-=========
+MaterialReader
+==============
 
-An unofficial, open source Android client for Reddit.
+An unofficial, open source Android client for Reddit — a modernised fork of
+upstream RedReader, now shipping as MaterialReader (`com.stormtroopercs.materialreader`).
 
 ![CI](https://github.com/QuantumBadger/RedReader/workflows/CI/badge.svg?branch=master)
 [![Translation status](https://hosted.weblate.org/widgets/redreader/-/svg-badge.svg)](https://hosted.weblate.org/engage/redreader/?utm_source=widget)
