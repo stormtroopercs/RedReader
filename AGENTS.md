@@ -44,22 +44,13 @@ swipe feed, the community pill, the card list, the fast scroller) and to the dum
 "the design basis". The dump lives outside the git tree and is never committed here.
 
 ## Tech Stack
-Authoritative source: `gradle/libs.versions.toml`. Current (2026-11-29):
-
-| Component | Version |
-|---|---|
-| Kotlin | 2.4.20 |
-| AGP | 9.4.0 (never downgrade below the 9.x series) |
-| Compose BOM | 2026.09.00 |
-| Navigation | Navigation 3 (1.1.7) |
-| compileSdk / targetSdk / minSdk | 37 / 37 / 23 |
-| Hilt / Room / OkHttp | 2.60.1 / 2.8.5 / 5.5.0 |
+Authoritative source: `gradle/libs.versions.toml` (+ `build.gradle.kts` for SDK levels).
+Normative: **never downgrade AGP below the 9.x series.** Do not restate version numbers
+here — that is what rots.
 
 ## Architecture
 Single Gradle module (`rootProject.name = MaterialReader`; no `include()` in
-`settings.gradle.kts`). `core/` and `feature/` at the repo root are **untracked**
-leftover scaffolding from the paused modularization attempt
-(`docs/Modernization-Plan.md`) — not part of the build.
+`settings.gradle.kts`).
 
 Production code is under `src/main/java/com/stormtroopercs/materialreader/`:
 - `activities/` — `MainActivityCompose` (launcher, the only Activity) + `BaseActivity`
@@ -78,11 +69,9 @@ Production code is under `src/main/java/com/stormtroopercs/materialreader/`:
 Nav 2 (NavController/NavHost) was fully removed; everything uses `androidx.navigation3.*`.
 
 Key files:
-- `navigation/Screens.kt` — 24 `@Serializable` `NavKey` routes (Main, Settings, Explore,
-  PostList, CommentList, UserProfile, Inbox, PostSubmit, SubredditSearch, Community,
-  Subreddits, CommentReply, CommentEdit, PMSend, RedditTerms, Changelog, BugReport,
-  WebViewRoute, HtmlView, OAuthLogin, Accounts, Album, VideoPlayer, Image); `BugReport`
-  is a child of the Settings top level
+- `navigation/Screens.kt` — 24 `@Serializable` `NavKey` routes (Main, PostList,
+  CommentList, Settings, Inbox, PostSubmit, OAuthLogin, Accounts, …; the full list is
+  there). `BugReport` is a child of the Settings top level
 - `navigation/NavigationState.kt` / `Navigator.kt` — per-top-level back stacks +
   navigate/goBack
 - `navigation/AppNavigation.kt` — `AppNavGraph(navigationState)` (entryProvider + `NavDisplay`)
@@ -98,7 +87,7 @@ Key files:
 Pattern:
 ```kotlin
 NavDisplay(
-    backStack = navigationState.backStack,
+    backStack = navigationState.activeBackStack,
     onBack = { navigator.goBack() },
     entryDecorators = listOf(
         rememberSaveableStateHolderNavEntryDecorator(),
@@ -123,7 +112,7 @@ does **not** exist; don't re-introduce it.
   `spotlessCheck` — run `./gradlew spotlessApply` before committing. CI runs
   `assembleDebug`/`assembleRelease`, `pmd`, `checkstyle`, `lint`, `spotlessCheck`, and
   `test`; `justfile precommit` mirrors the local gates.
-- Unit suite: 261 tests across 34 files (plain JUnit + Robolectric). The connected
+- Unit suite: ~260 tests, plain JUnit + Robolectric. The connected
   (`androidTest`) suite is 6 screen tests + `StartupBenchmark`; its manifest
   (`src/androidTest/AndroidManifest.xml`) disables the inherited
   `androidx.startup.InitializationProvider` node (`android:enabled="false"`) — the
